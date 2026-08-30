@@ -362,7 +362,7 @@ def build_a3_payload(apc_response: dict[str, Any]) -> APCUpdate:
     current_temperature: float = apc_response["currentTemperature"]
     target_temperature: float = apc_response["targetTemperature"]
     timer_in_seconds: int = apc_response["timerInSeconds"]
-    # unit = apc_response.get("unit")
+    unit = apc_response.get("unit")
     # is_timer_running = apc_response.get("isTimerRunning")
     # is_speaker_on = apc_response.get("isSpeakerOn")
     # is_alarm_active = apc_response.get("isAlarmActive")
@@ -381,18 +381,17 @@ def build_a3_payload(apc_response: dict[str, Any]) -> APCUpdate:
         status = AnovaA3State.no_state
     sensors = APCUpdateSensor(
         a3_state=status.name,
-        target_temperature=float(target_temperature),
+        cook_time=int(current_job["timerLength"]) if current_job is not None else 0,
+        target_temperature=_to_celsius(float(target_temperature), unit),
         cook_time_remaining=int(timer_in_seconds),
         firmware_version=firmware_version,
-        water_temperature=float(current_temperature),
+        water_temperature=_to_celsius(float(current_temperature), unit),
     )
 
     binary_sensors = APCUpdateBinary(
         cooking=bool(is_cooking),
-        preheating=bool(status == AnovaState.preheating),
-        maintaining=bool(
-            status == AnovaState.maintaining or status == AnovaState.timer_expired
-        ),
+        preheating=bool(status == AnovaA3State.heating),
+        maintaining=bool(status == AnovaA3State.keeping_warm),
     )
     return APCUpdate(binary_sensors, sensors)
 
@@ -403,6 +402,19 @@ def _parse_anova_timestamp(value: str | None) -> datetime | None:
     if value.endswith("Z"):
         value = f"{value[:-1]}+00:00"
     return datetime.fromisoformat(value)
+
+
+def _to_celsius(value: float, unit: str | None) -> float:
+    """Normalize an A3-reported temperature to Celsius.
+
+    APCUpdateSensor temperatures are all Celsius - a4+ sends them so already,
+    but A3 reports temperature values in its display unit (unit), so convert
+    Fahrenheit when signaled. Unknown/missing units are assumed Celsius and
+    passed through.
+    """
+    if unit is not None and unit.lower().startswith("f"):
+        return (value - 32) * 5 / 9
+    return value
 
 
 def build_a6_a7_payload(apc_response: dict[str, Any]) -> APCUpdate:
