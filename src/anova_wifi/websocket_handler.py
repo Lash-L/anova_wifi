@@ -60,6 +60,15 @@ class AnovaWebsocketHandler:
         if self._message_listener is not None:
             self._message_listener.cancel()
 
+    @property
+    def listener(self) -> Future[None] | None:
+        """Return the currently-running message-listener task, if any.
+
+        Callers (e.g. a Home Assistant integration trying to detect a dropped
+        connection) await this task instead of reaching into _message_listener.
+        """
+        return self._message_listener
+
     async def send_command(
         self, command: AnovaCommand, payload: dict[str, Any]
     ) -> None:

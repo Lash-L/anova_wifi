@@ -100,10 +100,18 @@ class AnovaApi:
         self.websocket_handler = AnovaWebsocketHandler(
             firebase_jwt=self._firebase_jwt, jwt=self.jwt, session=self.session
         )
-        await self.websocket_handler.connect()
-        await asyncio.sleep(5)
-        if not self.websocket_handler.devices:
-            raise NoDevicesFound("No devices were found on the websocket.")
+        try:
+            await self.websocket_handler.connect()
+            await asyncio.sleep(5)
+            if not self.websocket_handler.devices:
+                raise NoDevicesFound("No devices were found on the websocket.")
+        except BaseException:
+            # connect() already started the message listener, so a failure here
+            # (e.g. NoDevicesFound) leaves a live handler behind that callers
+            # such as Home Assistant treat as a healthy connection; tear it down.
+            await self.websocket_handler.disconnect()
+            self.websocket_handler = None
+            raise
 
     async def disconnect_websocket(self) -> None:
         if self.websocket_handler is not None:
