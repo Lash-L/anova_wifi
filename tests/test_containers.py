@@ -1,5 +1,7 @@
 from copy import deepcopy
 
+import pytest
+
 from anova_wifi.web_socket_containers import (
     AnovaA3State,
     AnovaState,
@@ -56,10 +58,29 @@ def test_a4_payload_unrecognized_state():
 
 def test_a3_payload():
     resp = build_a3_payload(A3_MESSAGE["payload"]["state"])
-    # Ensure some of the basics
-    assert resp.sensor.target_temperature == 96.1
+    # The fixture reports Fahrenheit - temperatures must be normalized to
+    # Celsius so APCUpdateSensor keeps a consistent contract across devices.
+    assert resp.sensor.target_temperature == pytest.approx((96.1 - 32) * 5 / 9)
+    assert resp.sensor.water_temperature == pytest.approx((96.1 - 32) * 5 / 9)
+    assert resp.sensor.cook_time == 840
     assert resp.sensor.a3_state == AnovaA3State.cooking.name
     assert resp.sensor.cook_time_remaining == 840
+    assert resp.binary_sensor.cooking is True
+    assert resp.binary_sensor.preheating is False
+    assert resp.binary_sensor.maintaining is False
+
+
+def test_a3_idle_without_job():
+    message = deepcopy(A3_MESSAGE)
+    state = message["payload"]["state"]
+    state["isCooking"] = False
+    state["currentJob"] = None
+
+    resp = build_a3_payload(state)
+    assert resp.sensor.a3_state == AnovaA3State.no_state.name
+    assert resp.sensor.cook_time == 0
+    assert resp.sensor.target_temperature == pytest.approx((96.1 - 32) * 5 / 9)
+    assert resp.binary_sensor.cooking is False
 
 
 def test_a4_payload():
