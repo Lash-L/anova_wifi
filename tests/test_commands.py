@@ -1,4 +1,5 @@
 import asyncio
+from typing import Any
 from unittest.mock import AsyncMock
 
 import pytest
@@ -20,8 +21,9 @@ pytestmark = pytest.mark.asyncio
 
 
 def _make_handler() -> AnovaWebsocketHandler:
+    """Create a handler with an open mock socket."""
     handler = AnovaWebsocketHandler("fb_jwt", "jwt", AsyncMock())
-    handler.ws = AsyncMock()
+    handler.ws = AsyncMock(closed=False)
     return handler
 
 
@@ -39,6 +41,13 @@ async def _respond_to_pending_command(
     await asyncio.sleep(0)
     assert handler.ws is not None
     sent_payload = handler.ws.send_json.call_args.args[0]
+    handler.on_message(
+        {
+            "command": "RESPONSE",
+            "requestId": sent_payload["requestId"],
+            "payload": "bad",
+        }
+    )
     handler.on_message(
         {
             "command": "RESPONSE",
@@ -89,6 +98,46 @@ async def test_send_command_times_out(monkeypatch: pytest.MonkeyPatch) -> None:
 
     with pytest.raises(CommandFailure):
         await handler.send_command(AnovaCommand.CMD_APC_STOP, {"cookerId": "x"})
+
+
+async def test_disconnect_fails_command_during_blocked_write() -> None:
+    """Cancel a blocked write and fail its command on disconnect."""
+    handler = _make_handler()
+    ws = handler.ws
+    assert isinstance(ws, AsyncMock)
+    writing = asyncio.Event()
+    cancelled = asyncio.Event()
+
+    async def send_json(payload: dict[str, Any]) -> None:
+        """Simulate a socket write that stays blocked until cancelled."""
+        writing.set()
+        try:
+            await asyncio.Future()
+        finally:
+            cancelled.set()
+
+    ws.send_json.side_effect = send_json
+    command = asyncio.create_task(handler.send_command(AnovaCommand.CMD_APC_STOP, {}))
+    try:
+        await asyncio.wait_for(writing.wait(), timeout=2)
+        await handler.disconnect()
+        with pytest.raises(WebsocketFailure):
+            await asyncio.wait_for(command, timeout=2)
+        assert cancelled.is_set()
+    finally:
+        command.cancel()
+        await asyncio.gather(command, return_exceptions=True)
+
+
+async def test_send_command_wraps_connection_error() -> None:
+    """Report a write-side connection error as a WebsocketFailure."""
+    handler = _make_handler()
+    ws = handler.ws
+    assert isinstance(ws, AsyncMock)
+    ws.send_json.side_effect = ConnectionError("Connection lost")
+
+    with pytest.raises(WebsocketFailure):
+        await handler.send_command(AnovaCommand.CMD_APC_STOP, {})
 
 
 async def test_device_without_handler_raises() -> None:

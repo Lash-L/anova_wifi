@@ -59,6 +59,11 @@ type wouldn't) with its current cooking state (from the last state push).
 It's advisory only - state can change between checking it and calling a
 command, so callers still need to handle the exceptions above.
 
+`AnovaApi` reconnects automatically when its WebSocket drops. If the server
+rejects the credentials during reconnect, the library stops retrying and calls
+`on_auth_error`, if supplied, with an `InvalidLogin` exception. Create a new
+connection with valid credentials to resume updates.
+
 ## Contributors ✨
 
 Thanks goes to these wonderful people ([emoji key](https://allcontributors.org/docs/en/emoji-key)):

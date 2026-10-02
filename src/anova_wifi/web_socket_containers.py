@@ -406,11 +406,14 @@ def _parse_anova_timestamp(value: str | None) -> datetime | None:
 
 
 def build_a6_a7_payload(apc_response: dict[str, Any]) -> APCUpdate:
+    """Parse a state update from a third-generation cooker."""
     system_info = apc_response["systemInfo"]
     firmware_version = system_info["firmwareVersion"]
     mode = apc_response["state"]["mode"]
     nodes = apc_response["nodes"]
     timer = nodes["timer"]
+    if not isinstance(timer, dict):
+        raise TypeError("Expected a timer object in the cooker state")
     timer_mode = timer.get("mode")
     cook = apc_response.get("cook") or {}
     active_stage_mode = cook.get("activeStageMode")
