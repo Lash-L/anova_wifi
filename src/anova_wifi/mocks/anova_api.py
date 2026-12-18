@@ -1,10 +1,10 @@
 import asyncio
 import json
 from dataclasses import dataclass
-from typing import Any
+from typing import Any, ClassVar
 from unittest.mock import AsyncMock
 
-from aiohttp import ClientSession
+from aiohttp import ClientSession, WSMsgType
 
 from anova_wifi import (
     AnovaCommand,
@@ -20,6 +20,7 @@ DUMMY_ID = "anova_id"
 class MockedanovaWebsocketMessage:
     input_data: dict[str, Any]
     data: str = ""
+    type: ClassVar[WSMsgType] = WSMsgType.TEXT
 
     def __post_init__(self) -> None:
         self.data = json.dumps(self.input_data)
@@ -63,11 +64,18 @@ class MockedAnovaWebsocketHandler(AnovaWebsocketHandler):
         self.sent_commands: list[dict[str, Any]] = []
 
     async def connect(self) -> None:
-        """Create a future for the message listener."""
-        self.ws = MockedAnovaWebsocketStream(self.connect_messages)
+        """Deliver discovery messages before scheduling post-connect updates."""
+        await self._dispatch_messages(self.connect_messages)
+        asyncio.ensure_future(self._dispatch_messages(self.post_connect_messages))
+
+    async def _dispatch_messages(
+        self, messages: list[MockedanovaWebsocketMessage]
+    ) -> None:
+        """Pass the mock messages to the handler in order."""
+        ws = AsyncMock(closed=False)
+        ws.__aiter__.side_effect = lambda: MockedAnovaWebsocketStream(messages.copy())
+        self.ws = ws
         await self.message_listener()
-        self.ws = MockedAnovaWebsocketStream(self.post_connect_messages)
-        asyncio.ensure_future(self.message_listener())
 
     async def send_command(
         self, command: AnovaCommand, payload: dict[str, Any]
